@@ -13,6 +13,14 @@ If the stock candidate passes, prefer it and retire the patch for that version. 
 
 If anything is wrong, stop the test. Save the affected copy for diagnosis and restore the whole matching snapshot into a separate directory. Do not delete region files or try to undo generation by swapping JARs. Never open a world from a newer data version on an older server.
 
+## If you enabled either world guard
+
+Treat the [optional rules](WORLD-GUARDS.md) as a separate decision. A fix for #14561 can restore generator callbacks while still allowing vanilla rocks and mineshafts. Official Paper has no implementation of these patch-specific flags. Remove them when comparing an official executable.
+
+Compare the same seed and coordinates with the rules off and on in separate copies. Check the original bedrock and grid positions, previously generated starts and partially generated neighbors. A saved mineshaft reference can become active again after a switch. Check an unrelated structure and a second world using the same generator as controls.
+
+Reconfirm the dimension keys and generator classes whenever a plugin changes. If an official build resolves the callback problem, retire the base patch. If a separate rule is still necessary, review it against the new decoration, structure search, start, reference and placement code before porting it. Neither published patch is validated on any other build.
+
 ## If an official build still fails
 
 Keep the original patch and checkout intact. Start a separate branch from the new official source revision. Compare the upstream changes in the terrain builder, custom generator, chunk data, heightmaps and worker scheduling with the [review](REVIEW.md). Check the API and data version, including any new upgrade paths.

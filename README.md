@@ -5,27 +5,32 @@ An unofficial source patch for **Paper 26.4.1 ALPHA build 74**. It restores cust
 > [!WARNING]
 > **Use disposable worlds only.** An unpatched build can load existing plots and islands correctly, then generate ordinary terrain in adjacent chunks. Switching back to a patched JAR leaves those chunks in place. Starting the server can generate terrain before anyone joins.
 
-## What this changes
+## Choose a build
 
-On the affected path, Paper passes the plugin generator into Minecraft's terrain builder but skips its callbacks for normal chunks. That can put hills across a plot road or fill a sky island's void with land. The patch restores the plugin's decisions for noise, surface and caves separately, including generators that keep some vanilla stages.
-
-The [engine patch](paper-26.4.1-74-worldgen.patch) includes Java regression tests. You build Paperclip from the pinned Paper sources. No compiled software, worlds or runtime configurations are distributed here.
-
-| Start here | What you'll find |
+| Test goal | Apply |
 | --- | --- |
-| [Build and install](BUILD.md) | Verify the patch, compile Paper and run a test in isolation |
-| [Test report](TEST-REPORT.md) | Fresh terrain, saved chunks, build swaps and exceptions |
-| [Code review](REVIEW.md) | Failure cases, safeguards and remaining limitations |
-| [Moving to another Paper build](UPDATING.md) | Check an official fix or port the patch to a different base |
+| Missing terrain callbacks, such as hills across plot roads or land filling an island void | [Base patch](paper-26.4.1-74-worldgen.patch) only |
+| A CaveBlock roof pierced by forest rocks or SkyGrid blocks displaced by mineshafts | Base patch, then [optional world guards](paper-26.4.1-74-world-guards.patch) |
+
+The base patch restores the plugin's decisions for noise, surface and caves separately, including generators that keep some vanilla stages. It is unchanged from [revision 1](https://github.com/mrfdev/paper-26.4.1-worldgen-patch/tree/26.4.1-74-r1).
+
+**Revision 2** adds two independent rules for later decoration and structure placement. Both default to off. Each matches one exact dimension key and generator class. [Find your targets and enable a rule](WORLD-GUARDS.md) without editing a plugin. Neither patch repairs existing terrain.
 
 ## Results at a glance
 
-The final comparison checked 98 PlotSquared chunks and 60 custom BentoBox samples across six game modes, plus 12 controls. All passed on the patched build. In a separate run, structures and vines triggered three strict terrain checks. The [report](TEST-REPORT.md#additional-observations) explains what the replays showed.
+The patch passed checks on 98 PlotSquared chunks and 60 custom BentoBox samples. With both rules enabled, all 1,280 checked roof cells were bedrock and all 2,352 checked grid positions were occupied. [See the controls and limitations](TEST-REPORT.md#revision-2).
 
-**Check fresh terrain even when existing builds look fine.** The patch does not repair previously generated chunks. It changes no region file format and makes no guarantee about other builds, generator settings or data packs.
+## Build and verify
+
+- [Build and install](BUILD.md) · Verify checksums and source trees, then compile Paperclip from the pinned Paper sources.
+- [Test report](TEST-REPORT.md#revision-2) · Compare fresh chunks, controls, restarts and swaps to official Paper.
+- [Code review](REVIEW.md) · Read the safeguards, limits and regression test command.
+- [Moving to another Paper build](UPDATING.md) · Check for an official fix and reassess the two optional rules independently.
+
+The patches include Java regression tests. This repository distributes source and documentation only. No plugin files, server binaries, worlds or runtime configurations are included.
 
 ## Provenance
 
-- [Official build 74 metadata](https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds/74) · [Paper source at the tested commit](https://github.com/PaperMC/Paper/tree/9f4248b5f745d796695a1c04c4c5d49776d890e3) · [Patch checksum](SHA256SUMS)
-- Independent work by mrfdev, developed, reviewed and tested with OpenAI Codex. The review describes automated checks and AI-assisted analysis. This is not an official PaperMC release or endorsement.
+- [Official build 74 metadata](https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds/74) · [Paper source at the tested commit](https://github.com/PaperMC/Paper/tree/9f4248b5f745d796695a1c04c4c5d49776d890e3) · [Patch checksums](SHA256SUMS)
+- Independent work by mrfdev, developed, reviewed and tested with OpenAI Codex. The review describes automated checks and AI-assisted analysis. PaperMC has not endorsed this project.
 - Published 19 December 2026 under the [GNU GPL v3](LICENSE.md). Upstream copyright and license notices remain in effect. See [Paper's licensing notes](https://github.com/PaperMC/Paper/blob/9f4248b5f745d796695a1c04c4c5d49776d890e3/LICENSE.md) and the [MIT notice](licenses/MIT.md).

@@ -1,0 +1,308 @@
+diff --git a/paper-server/patches/sources/net/minecraft/world/level/chunk/ChunkGenerator.java.patch b/paper-server/patches/sources/net/minecraft/world/level/chunk/ChunkGenerator.java.patch
+index b59caebc172e5abc52aa8d12ce0343abc9413b03..50dbfcb58ebb1fead9efbdb7938597f90e642dd7 100644
+--- a/paper-server/patches/sources/net/minecraft/world/level/chunk/ChunkGenerator.java.patch
++++ b/paper-server/patches/sources/net/minecraft/world/level/chunk/ChunkGenerator.java.patch
+@@ -1,9 +1,15 @@
+ --- a/net/minecraft/world/level/chunk/ChunkGenerator.java
+ +++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+-@@ -117,8 +_,8 @@
++@@ -117,8 +_,14 @@
+  
+      protected abstract MapCodec<? extends ChunkGenerator> codec();
+  
+++    // Paper start - Scope structure exclusions to each generator
+++    protected boolean allowsStructure(final Structure structure) {
+++        return true;
+++    }
+++    // Paper end - Scope structure exclusions to each generator
+++
+ -    public ChunkGeneratorStructureState createState(final HolderLookup<StructureSet> structureSets, final RandomState randomState, final long legacyLevelSeed) {
+ -        return ChunkGeneratorStructureState.createForNormal(randomState, legacyLevelSeed, this.getOrigin(randomState), this.biomeSource, structureSets);
+ +    public ChunkGeneratorStructureState createState(final HolderLookup<StructureSet> structureSets, final RandomState randomState, final long legacyLevelSeed, final io.papermc.paper.configuration.WorldConfiguration conf) { // Spigot
+@@ -11,7 +17,7 @@
+      }
+  
+      public Optional<Identifier> getTypeNameForDataFixer() {
+-@@ -172,16 +_,34 @@
++@@ -172,20 +_,43 @@
+      }
+  
+      public @Nullable Pair<BlockPos, Holder<Structure>> findNearestMapStructure(
+@@ -48,6 +54,15 @@
+          ChunkGeneratorStructureState generatorState = level.getChunkSource().getGeneratorState();
+          Map<StructurePlacement, Set<Holder<Structure>>> placementScans = new Object2ObjectArrayMap<>();
+  
++         for (Holder<Structure> structure : wantedStructures) {
+++            // Paper start - Skip searches for excluded structures
+++            if (!this.allowsStructure(structure.value())) {
+++                continue;
+++            }
+++            // Paper end - Skip searches for excluded structures
++             for (StructurePlacement placement : generatorState.getPlacementsForStructure(structure)) {
++                 placementScans.computeIfAbsent(placement, p -> new ObjectArraySet<>()).add(structure);
++             }
+ @@ -276,6 +_,7 @@
+          BlockPos.MutableBlockPos structurePos = new BlockPos.MutableBlockPos();
+  
+@@ -81,6 +96,19 @@
+          ChunkPos centerPos = chunk.getPos();
+          if (!SharedConstants.debugVoidTerrain(centerPos)) {
+              SectionPos sectionPos = SectionPos.of(centerPos, level.getMinSectionY());
++@@ -389,6 +_,12 @@
++                     int index = 0;
++                     if (structureManager.shouldGenerateStructures()) {
++                         for (Structure structure : structuresByStep.getOrDefault(stepIndex, Collections.emptyList())) {
+++                            // Paper start - Ignore saved references to excluded structures
+++                            if (!this.allowsStructure(structure)) {
+++                                index++; // Preserve the vanilla seeds of all subsequent structures.
+++                                continue;
+++                            }
+++                            // Paper end - Ignore saved references to excluded structures
++                             random.setFeatureSeed(decorationSeed, index, stepIndex);
++                             Supplier<String> currentlyGenerating = () -> structuresRegistry.getResourceKey(structure)
++                                 .map(Object::toString)
+ @@ -433,7 +_,14 @@
+                              Supplier<String> currentlyGenerating = () -> featureRegistry.getResourceKey(feature)
+                                  .map(Object::toString)
+@@ -141,10 +169,12 @@
+          }).toList();
+          return structureSetsInChunk.isEmpty()
+              ? CompletableFuture.completedFuture(centerChunk)
+-@@ -555,6 +_,14 @@
++@@ -554,7 +_,15 @@
++             set -> {
+                  StructureStart start = set.value()
+                      .tryGenerateStartInChunk(this, registryAccess, state, centerChunk.getPos(), centerChunk, structureTemplateManager, level, climateSampler);
+-                 if (start != null) {
++-                if (start != null) {
+++                if (start != null && this.allowsStructure(start.getStructure())) { // Paper - filter before events and persistence
+ +                    // CraftBukkit start
+ +                    BoundingBox box = start.getBoundingBox();
+ +                    org.bukkit.event.world.AsyncStructureSpawnEvent event = new org.bukkit.event.world.AsyncStructureSpawnEvent(structureManager.level.getMinecraftWorld().getWorld(), org.bukkit.craftbukkit.generator.structure.CraftStructure.minecraftToBukkit(start.getStructure()), new org.bukkit.util.BoundingBox(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()), centerChunk.getPos().x(), centerChunk.getPos().z());
+@@ -156,3 +186,15 @@
+                      int references = fetchReferences(structureManager, centerChunk, start.getStructure());
+                      start.setReferences(references);
+                      structureManager.setStartForStructure(start.getStructure(), start, centerChunk);
++@@ -584,6 +_,11 @@
++ 
++                 for (StructureStart start : level.getChunk(sourceX, sourceZ).getAllStarts().values()) {
++                     try {
+++                        // Paper start - Skip excluded starts in neighboring chunks
+++                        if (!this.allowsStructure(start.getStructure())) {
+++                            continue;
+++                        }
+++                        // Paper end - Skip excluded starts in neighboring chunks
++                         if (start.getBoundingBox().intersects(targetBlockX, targetBlockZ, targetBlockX + 15, targetBlockZ + 15)) {
++                             structureManager.addReferenceForStructure(start.getStructure(), sourceChunkKey, centerChunk);
++                         }
+diff --git a/paper-server/patches/sources/net/minecraft/world/level/levelgen/feature/BlockBlobFeature.java.patch b/paper-server/patches/sources/net/minecraft/world/level/levelgen/feature/BlockBlobFeature.java.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5122d40d25815bfb4f9fecb54b1191e3fec1c13
+--- /dev/null
++++ b/paper-server/patches/sources/net/minecraft/world/level/levelgen/feature/BlockBlobFeature.java.patch
+@@ -0,0 +1,25 @@
++--- a/net/minecraft/world/level/levelgen/feature/BlockBlobFeature.java
+++++ b/net/minecraft/world/level/levelgen/feature/BlockBlobFeature.java
++@@ -33,6 +_,10 @@
++             return false;
++         }
++ 
+++        // Paper start - Preserve existing bedrock under forest rocks
+++        final boolean protectBedrock = chunkGenerator instanceof org.bukkit.craftbukkit.generator.CustomChunkGenerator custom
+++            && custom.protectBedrockUnderForestRocks() && this.state.is(net.minecraft.world.level.block.Blocks.MOSSY_COBBLESTONE);
+++        // Paper end - Preserve existing bedrock under forest rocks
++         for (int c = 0; c < 3; c++) {
++             int xr = random.nextInt(2);
++             int yr = random.nextInt(2);
++@@ -41,6 +_,11 @@
++ 
++             for (BlockPos blockPos : BlockPos.betweenClosed(origin.offset(-xr, -yr, -zr), origin.offset(xr, yr, zr))) {
++                 if (blockPos.distSqr(origin) <= tr * tr) {
+++                    // Paper start - Preserve existing bedrock under forest rocks
+++                    if (protectBedrock && level.getBlockState(blockPos).is(net.minecraft.world.level.block.Blocks.BEDROCK)) {
+++                        continue;
+++                    }
+++                    // Paper end - Preserve existing bedrock under forest rocks
++                     level.setBlockAndUpdate(blockPos, this.state);
++                 }
++             }
+diff --git a/paper-server/src/main/java/org/bukkit/craftbukkit/generator/CustomChunkGenerator.java b/paper-server/src/main/java/org/bukkit/craftbukkit/generator/CustomChunkGenerator.java
+index edda58db07967effe942879d3e5c11aab606a36b..8c530f5cf5da463526eb619fdcbc6ab6c5586617 100644
+--- a/paper-server/src/main/java/org/bukkit/craftbukkit/generator/CustomChunkGenerator.java
++++ b/paper-server/src/main/java/org/bukkit/craftbukkit/generator/CustomChunkGenerator.java
+@@ -36,6 +36,7 @@ import net.minecraft.world.level.levelgen.RandomState;
+ import net.minecraft.world.level.levelgen.WorldgenRandom;
+ import net.minecraft.world.level.levelgen.blending.Blender;
+ import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
++import net.minecraft.world.level.levelgen.structure.Structure;
+ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+ import org.bukkit.block.Biome;
+ import org.bukkit.craftbukkit.block.CraftBiome;
+@@ -53,6 +54,7 @@ public class CustomChunkGenerator extends InternalChunkGenerator {
+     private final net.minecraft.world.level.chunk.ChunkGenerator delegate;
+     private final ChunkGenerator generator;
+     private final ServerLevel world;
++    private final WorldGenerationGuards guards;
+     private final Class<?> legacyOwner;
+     private volatile LegacyMode legacyMode;
+     private boolean implementBaseHeight = true;
+@@ -100,6 +102,7 @@ public class CustomChunkGenerator extends InternalChunkGenerator {
+ 
+         this.world = world;
+         this.delegate = delegate;
++        this.guards = WorldGenerationGuards.resolve(world.dimension().identifier(), generator.getClass(), System.getProperties());
+         this.generator = generator;
+         try {
+             this.legacyOwner = generator.getClass().getMethod(
+@@ -142,6 +145,15 @@ public class CustomChunkGenerator extends InternalChunkGenerator {
+         return this.delegate;
+     }
+ 
++    public boolean protectBedrockUnderForestRocks() {
++        return this.guards.protectBedrock();
++    }
++
++    @Override
++    protected boolean allowsStructure(final Structure structure) {
++        return this.guards.allowsStructure(structure);
++    }
++
+     private static WorldgenRandom getSeededRandom() {
+         return new WorldgenRandom(new LegacyRandomSource(INITIAL_SEED));
+     }
+diff --git a/paper-server/src/main/java/org/bukkit/craftbukkit/generator/WorldGenerationGuards.java b/paper-server/src/main/java/org/bukkit/craftbukkit/generator/WorldGenerationGuards.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..0c5fef562a35297dde0727da857bf1945bb6be37
+--- /dev/null
++++ b/paper-server/src/main/java/org/bukkit/craftbukkit/generator/WorldGenerationGuards.java
+@@ -0,0 +1,28 @@
++package org.bukkit.craftbukkit.generator;
++
++import com.mojang.logging.LogUtils;
++import java.util.Properties;
++import net.minecraft.resources.Identifier;
++import net.minecraft.world.level.levelgen.structure.Structure;
++import net.minecraft.world.level.levelgen.structure.structures.MineshaftStructure;
++import org.bukkit.generator.ChunkGenerator;
++import org.jspecify.annotations.NullMarked;
++
++/** Resolve once when wrapping a plugin generator. Workers only read the two decisions. */
++@NullMarked
++record WorldGenerationGuards(boolean protectBedrock, boolean skipMineshafts) {
++
++    static WorldGenerationGuards resolve(final Identifier dimension, final Class<? extends ChunkGenerator> generator, final Properties options) {
++        final String target = dimension + "@" + generator.getName();
++        final boolean protectBedrock = target.equals(options.getProperty("worldgenPatch.protectBedrock"));
++        final boolean skipMineshafts = target.equals(options.getProperty("worldgenPatch.skipMineshafts"));
++        if (protectBedrock || skipMineshafts || Boolean.parseBoolean(options.getProperty("worldgenPatch.logGenerators"))) {
++            LogUtils.getLogger().info("Worldgen guards for {} (protectBedrock={}, skipMineshafts={})", target, protectBedrock, skipMineshafts);
++        }
++        return new WorldGenerationGuards(protectBedrock, skipMineshafts);
++    }
++
++    boolean allowsStructure(final Structure structure) {
++        return !this.skipMineshafts || !(structure instanceof MineshaftStructure);
++    }
++}
+diff --git a/paper-server/src/test/java/org/bukkit/craftbukkit/generator/CustomTerrainTest.java b/paper-server/src/test/java/org/bukkit/craftbukkit/generator/CustomTerrainTest.java
+index 850618e54ff0763e52da6c5e57b8d4cb6f85711d..12234d99e0e1b3b385e4de2119a3dcd494db2c7c 100644
+--- a/paper-server/src/test/java/org/bukkit/craftbukkit/generator/CustomTerrainTest.java
++++ b/paper-server/src/test/java/org/bukkit/craftbukkit/generator/CustomTerrainTest.java
+@@ -2,6 +2,7 @@ package org.bukkit.craftbukkit.generator;
+ 
+ import static org.junit.jupiter.api.Assertions.assertAll;
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
+ import static org.junit.jupiter.api.Assertions.assertSame;
+ import static org.junit.jupiter.api.Assertions.assertThrows;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+@@ -12,15 +13,19 @@ import static org.mockito.Mockito.withSettings;
+ import io.papermc.paper.configuration.WorldConfiguration;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Properties;
+ import java.util.Random;
+ import java.util.Set;
+ import java.util.concurrent.CompletionException;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Holder;
++import net.minecraft.core.Registry;
+ import net.minecraft.core.RegistryAccess;
+ import net.minecraft.core.registries.Registries;
++import net.minecraft.resources.Identifier;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.world.level.ChunkPos;
++import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.LevelHeightAccessor;
+ import net.minecraft.world.level.StructureManager;
+ import net.minecraft.world.level.biome.Biome;
+@@ -36,6 +41,8 @@ import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+ import net.minecraft.world.level.levelgen.RandomState;
+ import net.minecraft.world.level.levelgen.RetroGen;
+ import net.minecraft.world.level.levelgen.blending.Blender;
++import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
++import net.minecraft.world.level.levelgen.structure.Structure;
+ import org.bukkit.HeightMap;
+ import org.bukkit.Material;
+ import org.bukkit.World;
+@@ -66,10 +73,60 @@ public class CustomTerrainTest {
+         when(world.getName()).thenReturn("terrain-test");
+         when(world.getMinHeight()).thenReturn(-64);
+         when(world.getMaxHeight()).thenReturn(320);
++        when(this.level.dimension()).thenReturn(Level.OVERWORLD);
+         when(this.level.getWorld()).thenReturn(world);
+         when(this.level.getMinecraftWorld()).thenReturn(this.level);
+     }
+ 
++    @Test
++    public void guardsAreIndependentAndResolvedOnce() {
++        final Properties options = new Properties();
++        final Identifier world = Identifier.parse("example:level");
++        final String target = "example:level@" + ChunkGenerator.class.getName();
++        final WorldGenerationGuards defaults = WorldGenerationGuards.resolve(world, ChunkGenerator.class, options);
++        options.setProperty("worldgenPatch.protectBedrock", target);
++        final WorldGenerationGuards roof = WorldGenerationGuards.resolve(world, ChunkGenerator.class, options);
++        options.setProperty("worldgenPatch.skipMineshafts", target);
++        final WorldGenerationGuards both = WorldGenerationGuards.resolve(world, ChunkGenerator.class, options);
++        options.remove("worldgenPatch.protectBedrock");
++        final WorldGenerationGuards grid = WorldGenerationGuards.resolve(world, ChunkGenerator.class, options);
++        options.clear();
++        assertAll(
++            () -> assertEquals(new WorldGenerationGuards(false, false), defaults),
++            () -> assertEquals(new WorldGenerationGuards(true, false), roof),
++            () -> assertEquals(new WorldGenerationGuards(true, true), both),
++            () -> assertEquals(new WorldGenerationGuards(false, true), grid)
++        );
++    }
++
++    @ParameterizedTest
++    @ValueSource(strings = {
++        "", "*", "example:level", "example:level@*", "example:level@org.bukkit.generator.chunkgenerator",
++        "example:level@org.bukkit.generator.ChunkGenerator ", "example:level@org.bukkit.generator.ChunkGeneratorExtra",
++        "minecraft:level@org.bukkit.generator.ChunkGenerator", "example:level_2@org.bukkit.generator.ChunkGenerator"
++    })
++    public void guardNeedsAnExactDimensionAndGenerator(final String target) {
++        final Properties options = new Properties();
++        options.setProperty("worldgenPatch.logGenerators", "true");
++        options.setProperty("worldgenPatch.protectBedrock", target);
++        options.setProperty("worldgenPatch.skipMineshafts", target);
++        assertEquals(new WorldGenerationGuards(false, false),
++            WorldGenerationGuards.resolve(Identifier.parse("example:level"), ChunkGenerator.class, options));
++    }
++
++    @Test
++    public void mineshaftGuardLeavesOtherStructuresAlone() {
++        final WorldGenerationGuards grid = new WorldGenerationGuards(false, true);
++        final WorldGenerationGuards roof = new WorldGenerationGuards(true, false);
++        final Registry<Structure> structures = this.registries.lookupOrThrow(Registries.STRUCTURE);
++        assertAll(
++            () -> assertFalse(grid.allowsStructure(structures.getOrThrow(BuiltinStructures.MINESHAFT).value())),
++            () -> assertFalse(grid.allowsStructure(structures.getOrThrow(BuiltinStructures.MINESHAFT_MESA).value())),
++            () -> assertTrue(grid.allowsStructure(structures.getOrThrow(BuiltinStructures.TRIAL_CHAMBERS).value())),
++            () -> assertTrue(roof.allowsStructure(structures.getOrThrow(BuiltinStructures.MINESHAFT).value()))
++        );
++    }
++
+     private ProtoChunk chunk(final int x) {
+         final ProtoChunk chunk = new ProtoChunk(new ChunkPos(x, 0), UpgradeData.EMPTY, LevelHeightAccessor.create(-64, 384), this.factory, null);
+         chunk.setPersistedStatus(ChunkStatus.BIOMES);

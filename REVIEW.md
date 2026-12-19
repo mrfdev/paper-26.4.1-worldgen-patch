@@ -1,6 +1,6 @@
 # Code review and limitations
 
-Scope covers the eight files in the [engine patch](paper-26.4.1-74-worldgen.patch) against [Paper 26.4.1 build 74](https://github.com/PaperMC/Paper/tree/9f4248b5f745d796695a1c04c4c5d49776d890e3). This is an AI-assisted review backed by [test results](TEST-REPORT.md). It carries no upstream approval.
+This review covers the [engine patch](paper-26.4.1-74-worldgen.patch) and the separate [world guards](paper-26.4.1-74-world-guards.patch) against [Paper 26.4.1 build 74](https://github.com/PaperMC/Paper/tree/9f4248b5f745d796695a1c04c4c5d49776d890e3). This is an AI-assisted review backed by [test results](TEST-REPORT.md). It carries no upstream approval.
 
 ## Where the callbacks went missing
 
@@ -19,22 +19,29 @@ The patch keeps the ordinary vanilla path intact. For custom terrain it runs eac
 | Blocking the legacy entry point for every mixed generator can break [PlotSquared's adapter](https://github.com/IntellectualSites/PlotSquared/blob/7.6.1/Bukkit/src/main/java/com/plotsquared/bukkit/generator/BukkitPlotGenerator.java#L286-L305). | Serialize that first decision. A real legacy implementation may return data. An explicit decline selects the staged API and logs the decision. |
 | A generic development version string can confuse consumers inspecting the Minecraft version. | Use `26.4.1-local.14561-SNAPSHOT` for local builds. The executable retains a development identity. |
 
+## Optional world guards
+
+The second patch changes five files relative to the base patch. Neither rule participates in the terrain callback fix.
+
+- **Selection.** `WorldGenerationGuards` compares the dimension identifier and the exact binary generator class name together. It stores two immutable decisions on the custom generator. Workers perform no property reads or Bukkit lookups for these rules. An ordinary generator keeps the default behavior. Another generator with the same class name and dimension key would also match. Confirm both after upgrades.
+- **Bedrock.** `BlockBlobFeature` checks the target before each mossy cobblestone write. Skipping a bedrock cell consumes the same random draws. No fixed Y coordinate, biome check or after-the-fact roof repair is involved. Other features can still overwrite blocks.
+- **Mineshafts.** The filter runs after structure selection and before the spawn event and persistence. It also checks neighboring starts, existing references at placement time and normal searches. Skipping placement advances the structure index so later structures keep their original seed inputs. Both ordinary and mesa variants use `MineshaftStructure`. A data pack using that implementation is also affected. There is no reroll of a mixed structure set.
+- **Existing data.** The filter leaves stored pieces, starts and references in place. A plugin supplying its own locate result can still return a location. A plugin writing blocks directly can still place them. Use [the rollback checks](UPDATING.md) before changing either setting.
+
 ## Regression tests
 
-The patch extends `ChunkDataTest` and adds `CustomTerrainTest`. After [applying the patch](BUILD.md), run these from the Paper source root for a focused check.
+Both `ChunkDataTest` and `CustomTerrainTest` run in Paper’s `LegacyTestSuite`. Build 74 includes suite classes in its server test task. Filtering directly on individual test classes can select zero tests. After applying the patches and running `applyPatches` as described in the [build guide](BUILD.md), run the suite from the Paper source root.
 
 ```bash
 ./gradlew --no-configuration-cache -Porg.gradle.java.installations.auto-download=false \
-  :paper-server:test \
-  --tests 'org.bukkit.craftbukkit.generator.ChunkDataTest' \
-  --tests 'org.bukkit.craftbukkit.generator.CustomTerrainTest'
+  :paper-server:test --tests 'org.bukkit.support.suite.LegacyTestSuite'
 ```
 
-Run the full build and a real fresh-world comparison as well. A unit test cannot establish whether a third-party generator registers and runs correctly.
+Check the XML reports under `paper-server/build/test-results/test/` for both classes. Expect 20 tests across the two classes with the base patch or 31 with both patches. Run the full build and a real fresh-world comparison as well. A unit test cannot establish whether a third-party generator registers and runs correctly.
 
 ## Remaining limitations
 
 - Bukkit exposes no explicit legacy capability flag. A genuine failure thrown directly in exactly the same form as an opt-out on the first mixed-API call is ambiguous. Check which path was selected for each generator.
 - Material reconstruction uses vanilla stone, netherrack and end stone. Custom data packs with different base materials need separate checks. Exposed soil, fluids, ice, blending and carving boundaries deserve inspection.
-- The patch leaves configured structures and decoration active. A valid structure can cross a void or grid. Examine the actual blocks if a shape check fails.
+- The base patch leaves configured structures and decoration active. The optional rules address only the two cases above. A valid structure can cross a void or grid. Examine the actual blocks if a shape check fails.
 - The patch does not attempt to identify or regenerate earlier incorrect chunks. [Restoring a known-good snapshot](UPDATING.md) is the recovery path.
