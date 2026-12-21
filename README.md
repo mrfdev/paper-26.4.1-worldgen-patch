@@ -2,6 +2,9 @@
 
 An unofficial source patch for **Paper 26.4.1 ALPHA build 74**. It restores custom terrain generation for server owners investigating [Paper issue 14561](https://github.com/PaperMC/Paper/issues/14561). Use it for isolated testing while evaluating upstream builds.
 
+> [!NOTE]
+> **Start new disposable tests with stock Paper.** [Paper 26.4.1 ALPHA build 79](https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds/79) was the first official build to include [Paper PR #14623](https://github.com/PaperMC/Paper/pull/14623), which restores custom terrain generation callbacks. Keep the build 74 patch as a historical test artifact. The [optional world guards](WORLD-GUARDS.md) address separate issues and should be evaluated independently. Neither the upstream fix nor these patches repair chunks that have already generated. See [the comparison guide](UPDATING.md) before testing.
+
 > [!WARNING]
 > **Use disposable worlds only.** An unpatched build can load existing plots and islands correctly, then generate ordinary terrain in adjacent chunks. Switching back to a patched JAR leaves those chunks in place. Starting the server can generate terrain before anyone joins.
 
